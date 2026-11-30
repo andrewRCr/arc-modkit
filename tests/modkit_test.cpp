@@ -317,6 +317,28 @@ static void log_writes_lines_up_to_its_level() {
     CHECK(sscanf(l, "%llu", &ms) == 1 && ms < 1000);
 }
 
+static void log_try_line_never_waits_for_the_lock() {
+    modkit::log::open(captured(1));
+    AcquireSRWLockExclusive(&modkit::log::detail::lock);  // as if this thread were inside line()
+    CHECK(!modkit::log::try_line(1, "while held"));
+    ReleaseSRWLockExclusive(&modkit::log::detail::lock);
+    CHECK(modkit::log::try_line(1, "once free %d", 2));
+    CHECK(!modkit::log::try_line(2, "above the level"));
+    modkit::log::close();
+    char l[128];
+    CHECK(g_cap.lines == 1 && !strcmp(cap_line(0, l, sizeof l) + 10, "once free 2"));
+}
+
+static void log_try_line_queues_when_queued() {
+    modkit::log::Options o = captured(1);
+    o.queued = true;
+    modkit::log::open(o);
+    CHECK(modkit::log::try_line(1, "queued"));
+    modkit::log::close();
+    char l[128];
+    CHECK(g_cap.lines == 1 && !strcmp(cap_line(0, l, sizeof l) + 10, "queued"));
+}
+
 static void log_level_and_on_follow_the_open_log() {
     modkit::log::open(captured(2));
     CHECK(modkit::log::level() == 2 && modkit::log::on(1) && modkit::log::on(2) && !modkit::log::on(3));
@@ -492,6 +514,8 @@ static const Case CASES[] = {
     CASE(get_int_reads_a_number_or_the_default),
     CASE(get_choice_takes_a_name_or_its_number),
     CASE(log_writes_lines_up_to_its_level),
+    CASE(log_try_line_never_waits_for_the_lock),
+    CASE(log_try_line_queues_when_queued),
     CASE(log_level_and_on_follow_the_open_log),
     CASE(log_clock_adds_the_time_of_day),
     CASE(log_limit_ends_with_one_log_full_line),

@@ -9,7 +9,8 @@
 // By default a line is written as it is logged, under a lock. A mod whose hooks log on busy paths (every frame, a
 // game's audio thread) opens it queued: logging then only formats the line into a slot of a fixed queue, never
 // waiting on the file, and a writer thread empties the queue. A full queue drops the line and counts it; the writer
-// reports the count.
+// reports the count. try_line() never waits either way, for an exception handler: the lock isn't recursive, so a
+// handler that waited for it on a thread that faulted while writing a line would wait forever.
 //
 // Nothing here runs before open(), and its state needs no constructor, so a DLL can log from its own threads only.
 #pragma once
@@ -193,28 +194,29 @@ inline bool open(const Options &o) {
     return ok;
 }
 
-/// Log one line: a printf format and its values, no newline. Dropped if its level is above the log's.
-inline void line(int level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-inline void line(int level, const char *fmt, ...) {
-    using namespace detail;
-    if (level < 1 || level > current) return;
+namespace detail {
+
+/// line() and try_line(): format one line, then write it, or queue it when the log is queued.
+/// @param wait unqueued: wait for the lock; false: drop the line if the lock is held
+/// @return true if the line was written or queued
+inline bool put(int level, bool wait, const char *fmt, va_list ap) {
+    if (level < 1 || level > current) return false;
     char buf[LINE];
-    va_list ap;
-    va_start(ap, fmt);
     int n = format(buf, sizeof buf, fmt, ap);
-    va_end(ap);
     if (!opt.queued) {
-        AcquireSRWLockExclusive(&lock);
-        if (current) emit(buf, (size_t)n);
+        if (wait) AcquireSRWLockExclusive(&lock);
+        else if (!TryAcquireSRWLockExclusive(&lock)) return false;
+        bool ok = current != 0;
+        if (ok) emit(buf, (size_t)n);
         ReleaseSRWLockExclusive(&lock);
-        return;
+        return ok;
     }
-    if (opt.max_lines && (unsigned)InterlockedIncrement(&queued_count) > opt.max_lines) return;
+    if (opt.max_lines && (unsigned)InterlockedIncrement(&queued_count) > opt.max_lines) return false;
     LONG64 w = InterlockedCompareExchange64(&qw, 0, 0);
     for (;;) {
         if (w - InterlockedCompareExchange64(&qr, 0, 0) >= (LONG64)opt.queue_lines) {
             InterlockedIncrement64(&dropped);
-            return;
+            return false;
         }
         LONG64 seen = InterlockedCompareExchange64(&qw, w + 1, w);
         if (seen == w) break;
@@ -228,6 +230,30 @@ inline void line(int level, const char *fmt, ...) {
     memcpy(s.text, buf, (size_t)n);
     s.n = n;
     InterlockedExchange(&s.ready, 1);
+    return true;
+}
+
+}  // namespace detail
+
+/// Log one line: a printf format and its values, no newline. Dropped if its level is above the log's.
+inline void line(int level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+inline void line(int level, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    detail::put(level, true, fmt, ap);
+    va_end(ap);
+}
+
+/// line() that never waits, for an exception handler or anything else that may run while this thread is already
+/// writing a line: unqueued, the line is dropped if another write holds the lock. Queued, it is queued as line() does.
+/// @return true if the line was written or queued
+inline bool try_line(int level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+inline bool try_line(int level, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    bool ok = detail::put(level, false, fmt, ap);
+    va_end(ap);
+    return ok;
 }
 
 }  // namespace modkit::log
