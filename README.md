@@ -1,14 +1,14 @@
 # modkit
 
-Code shared by DLL mods for Windows games (x86-64): a log, memory reads, hooking, checks that the game is the build a
-mod was made for, and settings files. C++20, header-only, no outside libraries; built with llvm-mingw's clang. MIT
-licensed (`LICENSE`).
+Code shared by DLL mods for Windows games, 64-bit (x86-64) or 32-bit (x86): a log, memory reads, hooking, checks that
+the game is the build a mod was made for, and settings files. C++20, header-only, no outside libraries; built with
+llvm-mingw's clang. MIT licensed (`LICENSE`).
 
 | Header | What it gives |
 | --- | --- |
 | `log.hpp` | `modkit::log::open(options)` once, then `modkit::log::line(level, format, ...)` from any thread. Each line starts with the milliseconds since the log opened, and optionally the time of day. Options: the file (rewritten at open), the level, a line limit ending in one `(log full)` line, a queue emptied by a writer thread for hooks on busy paths (a full queue drops lines and the writer reports how many), and one more output for each line (an in-game console, a test's capture). `on(level)` says whether a line would be written. `try_line` never waits, for an exception handler. |
 | `mem.hpp` | `modkit::read(addr, out, n)`: copy memory that may not be there without faulting; `read_text`: a NUL-terminated string, printable ASCII only; `executable(p)`. |
-| `hook.hpp` | `redirect_call(call, fn)`: point one rel32 call at a handler; `detour(at, n, fn, &orig)`: turn a function's first n bytes into a jump to a handler, with a trampoline to call the original; `alloc_near`, `put_jump`. |
+| `hook.hpp` | `redirect_call(call, fn)`: point one rel32 call at a handler; `detour(at, n, fn, &orig)`: turn a function's first n bytes into a jump to a handler, with a trampoline to call the original; `alloc_near`, `put_jump` (`jump_size` bytes: 14 in a 64-bit process, 5 in a 32-bit one). |
 | `check.hpp` | `pe_timestamp(base)`; `bytes_at(base, rva, sig)`; `rel32_target`; `call_matches(base, rva, sig, target)`: a call with the bytes before it, aimed where expected. |
 | `ini.hpp` | `modkit::ini::module_dir`, `get_float`, `get_int`, and `get_choice`: one of a list of words (any case) or its number. |
 | `version.hpp` | `MODKIT_VERSION`. |
@@ -27,7 +27,9 @@ the sync tool's check compares. Changes are made here and copied out.
 ## Tests
 
     python3 tests/run.py <x86_64-w64-mingw32-clang++> [--wine <wine>] [case ...]
+    python3 tests/run.py <i686-w64-mingw32-clang++> [--wine <wine>] [case ...]
 
 Compiles each header on its own (with and without `WIN32_LEAN_AND_MEAN`), then builds and runs
 `tests/modkit_test.cpp` (under Wine when not on Windows): one function per case, named, so a failure names its case
-and one case can be run alone.
+and one case can be run alone. Run it with both compilers: the hooking cases use machine code for the build's own
+architecture.
