@@ -15,8 +15,8 @@ licensed (`LICENSE`).
 
 Every header stands alone and compiles under `-Wall -Wextra -Wdocumentation -Werror`, with or without
 `WIN32_LEAN_AND_MEAN` (modkit never sets it); a mod includes only the ones it uses, or `modkit.hpp` for all of them.
-Each declaration has a doc comment. Nothing runs before a mod calls it, and no global needs a constructor, so a DLL can start
-its own thread from its entry point and do everything there.
+Each declaration has a doc comment. Nothing runs before a mod calls it, and no global needs a constructor, so a DLL
+can start its own thread from its entry point and do everything there.
 
 ## Use in a mod
 
@@ -28,5 +28,6 @@ the sync tool's check compares. Changes are made here and copied out.
 
     python3 tests/run.py <x86_64-w64-mingw32-clang++> [--wine <wine>] [case ...]
 
-Compiles each header on its own (with and without `WIN32_LEAN_AND_MEAN`), then builds and runs `tests/modkit_test.cpp` (under Wine when not on Windows): one
-function per case, named, so a failure names its case and one case can be run alone.
+Compiles each header on its own (with and without `WIN32_LEAN_AND_MEAN`), then builds and runs
+`tests/modkit_test.cpp` (under Wine when not on Windows): one function per case, named, so a failure names its case
+and one case can be run alone.
