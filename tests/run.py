@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+
 # run.py: build and run modkit's tests
 #
 #   run.py <x86_64-w64-mingw32-clang++ | i686-w64-mingw32-clang++> [--wine <wine>] [case ...]
@@ -6,6 +8,7 @@
 # compiles each header on its own, with and without WIN32_LEAN_AND_MEAN, with the warnings a mod builds with; builds
 # modkit_test.exe into modkit's build/ (which Git ignores) and runs it, under Wine when not on Windows (wine from PATH,
 # or --wine; WINEPREFIX as set in the environment). exit status 0 if everything passes.
+
 import os
 import subprocess
 import sys
