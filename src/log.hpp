@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: MIT
 
-// log.hpp: a mod's log, written from any thread with one call.
+// log.hpp: a mod's log, written from any thread with one call
 //
-// One call, modkit::log::line(level, printf format, ...), from any thread, with its options set once when it opens.
-// Each line starts with the milliseconds since the log opened (and, if asked, the time of day) and goes to the log
+// one call, modkit::log::line(level, printf format, ...), from any thread, with its options set once when it opens.
+// each line starts with the milliseconds since the log opened (and, if asked, the time of day) and goes to the log
 // file and to one more output a mod can plug in (an in-game console, a test's capture).
 //
-// By default a line is written as it is logged, under a lock. A mod whose hooks log on busy paths (every frame, a
+// by default a line is written as it is logged, under a lock. a mod whose hooks log on busy paths (every frame, a
 // game's audio thread) opens it queued: logging then only formats the line into a slot of a fixed queue, never
-// waiting on the file, and a writer thread empties the queue. A full queue drops the line and counts it; the writer
+// waiting on the file, and a writer thread empties the queue. a full queue drops the line and counts it; the writer
 // reports the count. try_line() never waits either way, for an exception handler: the lock isn't recursive, so a
 // handler that waited for it on a thread that faulted while writing a line would wait forever.
 //
-// Nothing here runs before open(), and its state needs no constructor, so a DLL can log from its own threads only.
+// nothing here runs before open(), and its state needs no constructor, so a DLL can log from its own threads only
+
 #pragma once
 
 #include <windows.h>
@@ -24,14 +25,14 @@
 
 namespace modkit::log {
 
-/// Another place each finished line goes (newline included), one line at a time: under the log's lock, or on the
-/// writer thread when the log is queued.
+/// another place each finished line goes (newline included), one line at a time: under the log's lock, or on the
+/// writer thread when the log is queued
 struct Output {
     void (*write)(void *ctx, const char *text, size_t n);  ///< called with ctx, each line and its length in bytes
     void *ctx;                                              ///< passed to write as it is
 };
 
-/// How the log is opened: set once, at open().
+/// how the log is opened: set once, at open()
 struct Options {
     const wchar_t *path = nullptr;  ///< the log file, rewritten at open; nullptr: no file
     int level = 1;                  ///< lines of a higher level are dropped; 0 writes none
@@ -43,12 +44,12 @@ struct Options {
     Output output = {};             ///< where else each line goes
 };
 
-/// The log's state and its writer: not for a mod to call.
+/// the log's state and its writer: not for a mod to call
 namespace detail {
 
 constexpr size_t LINE = 1024;  ///< the longest line written, newline included
 
-/// One line in the queue.
+/// one line in the queue
 struct Slot {
     volatile LONG ready;  ///< 1 once text holds the line, 0 once the writer has written it
     int n;                ///< the line's length in bytes, newline included
@@ -69,8 +70,8 @@ inline LONG64 dropped_reported;      ///< dropped as of the writer's last report
 inline HANDLE writer;                ///< the writer thread; nullptr: none
 inline volatile LONG stop;           ///< 1 once close() asks the writer to finish
 
-/// Write one finished line to the file and the output; with the line limit, the line that reaches it is followed by
-/// "(log full)". Called under the lock, or by the writer alone.
+/// write one finished line to the file and the output; with the line limit, the line that reaches it is followed by
+/// "(log full)". called under the lock, or by the writer alone.
 inline void emit(const char *text, size_t n) {
     if (opt.max_lines && (unsigned)written >= opt.max_lines) return;
     DWORD w;
@@ -83,7 +84,7 @@ inline void emit(const char *text, size_t n) {
     }
 }
 
-/// Write every queued line that is ready, in order, then the count of lines dropped since the last report.
+/// write every queued line that is ready, in order, then the count of lines dropped since the last report
 inline void drain() {
     for (;;) {
         Slot &s = queue[qr % opt.queue_lines];
@@ -101,7 +102,7 @@ inline void drain() {
     }
 }
 
-/// The writer thread: empties the queue every flush_ms until close() stops it, then once more.
+/// the writer thread: empties the queue every flush_ms until close() stops it, then once more
 inline DWORD WINAPI writer_main(LPVOID) {
     for (;;) {
         bool last = InterlockedCompareExchange(&stop, 0, 0) != 0;
@@ -111,8 +112,8 @@ inline DWORD WINAPI writer_main(LPVOID) {
     }
 }
 
-/// Format one line into buf: the elapsed milliseconds, the time of day if asked, the text, a newline.
-/// @return the line's length in bytes, cut to fit size.
+/// format one line into buf: the elapsed milliseconds, the time of day if asked, the text, a newline
+/// @return the line's length in bytes, cut to fit size
 inline int format(char *buf, size_t size, const char *fmt, va_list ap) {
     int n = snprintf(buf, size, "%9llu ", (unsigned long long)(GetTickCount64() - t0));
     if (opt.clock) {
@@ -130,13 +131,13 @@ inline int format(char *buf, size_t size, const char *fmt, va_list ap) {
 
 }  // namespace detail
 
-/// The level the log was opened with (0 when closed): lines at or below it are written.
+/// the level the log was opened with (0 when closed): lines at or below it are written
 inline int level() { return detail::current; }
 
-/// A line of level lv would be written: for work done only to log.
+/// a line of level lv would be written: for work done only to log
 inline bool on(int lv) { return lv >= 1 && lv <= detail::current; }
 
-/// Stop the writer (writing what is queued) and close the file. Lines logged after this are dropped. Call it only
+/// stop the writer (writing what is queued) and close the file. lines logged after this are dropped. call it only
 /// when no other thread can still be logging: a queued line in flight could land in the freed queue.
 inline void close() {
     using namespace detail;
@@ -160,9 +161,9 @@ inline void close() {
     ReleaseSRWLockExclusive(&lock);
 }
 
-/// Open the log with these options, closing it first if it is open. A queue that can't be set up falls back to
+/// open the log with these options, closing it first if it is open. a queue that can't be set up falls back to
 /// writing each line as it comes.
-/// @return false if the file can't be created; the output, if any, still gets the lines.
+/// @return false if the file can't be created; the output, if any, still gets the lines
 inline bool open(const Options &o) {
     using namespace detail;
     close();
@@ -196,7 +197,7 @@ inline bool open(const Options &o) {
 
 namespace detail {
 
-/// line() and try_line(): format one line, then write it, or queue it when the log is queued.
+/// line() and try_line(): format one line, then write it, or queue it when the log is queued
 /// @param wait unqueued: wait for the lock; false: drop the line if the lock is held
 /// @return true if the line was written or queued
 inline bool put(int level, bool wait, const char *fmt, va_list ap) {
@@ -235,7 +236,7 @@ inline bool put(int level, bool wait, const char *fmt, va_list ap) {
 
 }  // namespace detail
 
-/// Log one line: a printf format and its values, no newline. Dropped if its level is above the log's.
+/// log one line: a printf format and its values, no newline. dropped if its level is above the log's.
 inline void line(int level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 inline void line(int level, const char *fmt, ...) {
     va_list ap;
@@ -245,7 +246,7 @@ inline void line(int level, const char *fmt, ...) {
 }
 
 /// line() that never waits, for an exception handler or anything else that may run while this thread is already
-/// writing a line: unqueued, the line is dropped if another write holds the lock. Queued, it is queued as line() does.
+/// writing a line: unqueued, the line is dropped if another write holds the lock. queued, it is queued as line() does.
 /// @return true if the line was written or queued
 inline bool try_line(int level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 inline bool try_line(int level, const char *fmt, ...) {

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 
-// modkit_test.cpp: modkit's tests, one function per case.
+// modkit_test.cpp: modkit's tests, one function per case
 //
 //   modkit_test.exe [case ...]
 //
-// Runs every case, or only the ones named. Prints each case's result and a count; exit status 0 if all pass.
+// runs every case, or only the ones named. prints each case's result and a count; exit status 0 if all pass.
+
 #include "../src/modkit.hpp"
 
 #include <stdio.h>
@@ -23,7 +24,7 @@ static void check(bool ok, const char *what, int line) {
 }
 #define CHECK(cond) check((cond), #cond, __LINE__)
 
-// ---- Memory reads ------------------------------------------------------------------------------------------------
+// ---- memory reads ------------------------------------------------------------------------------------------------
 
 static void read_copies_readable_memory() {
     int src[3] = {1, 2, 3}, dst[3] = {0};
@@ -72,7 +73,7 @@ static void executable_tells_code_from_data() {
     CHECK(!modkit::executable(&data));
 }
 
-// ---- Hooking -----------------------------------------------------------------------------------------------------
+// ---- hooking -----------------------------------------------------------------------------------------------------
 
 static uint8_t *code_page() {
     return (uint8_t *)VirtualAlloc(nullptr, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
@@ -87,7 +88,7 @@ static void put_jump_writes_an_absolute_jump() {
     CHECK(modkit::jump_size == 14);
     CHECK(b[0] == 0xff && b[1] == 0x25 && !b[2] && !b[3] && !b[4] && !b[5] && target == 0x1122334455667788ull);
 #else
-    // 32-bit: jmp rel32, which reaches every address (here one below the buffer, so the offset wraps).
+    // 32-bit: jmp rel32, which reaches every address (here one below the buffer, so the offset wraps)
     uint8_t b[5];
     modkit::put_jump(b, (const void *)0x10);
     uint32_t rel;
@@ -112,7 +113,7 @@ static void alloc_near_is_within_a_rel32_jump() {
 static int returns_two() { return 2; }
 
 static void redirect_call_sends_the_call_to_the_handler() {
-    // f: sub rsp, 0x28; call x; add rsp, 0x28; ret (32-bit: four nops; call x; four nops; ret).
+    // f: sub rsp, 0x28; call x; add rsp, 0x28; ret (32-bit: four nops; call x; four nops; ret)
     // x (at +0x20): mov eax, 1; ret
     uint8_t *f = code_page();
 #ifdef _WIN64
@@ -178,7 +179,7 @@ static void detour_refuses_lengths_outside_5_to_32() {
     VirtualFree(f, 0, MEM_RELEASE);
 }
 
-// ---- Code and version checks -------------------------------------------------------------------------------------
+// ---- code and version checks -------------------------------------------------------------------------------------
 
 static void pe_timestamp_reads_the_header() {
     const uint8_t *base = (const uint8_t *)GetModuleHandleW(nullptr);
@@ -189,7 +190,7 @@ static void pe_timestamp_reads_the_header() {
     CHECK(modkit::pe_timestamp((const uint8_t *)0x10) == 0);
 }
 
-// A made-up image: at 0x100 the bytes 48 8b cf and a call to 0x800; at 0x200 a jump to 0x180.
+// a made-up image: at 0x100 the bytes 48 8b cf and a call to 0x800; at 0x200 a jump to 0x180
 static uint8_t *fake_image() {
     uint8_t *img = (uint8_t *)VirtualAlloc(nullptr, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     static const uint8_t before[] = {0x48, 0x8b, 0xcf, 0xe8};
@@ -232,11 +233,11 @@ static void call_matches_checks_the_bytes_and_the_target() {
     VirtualFree(img, 0, MEM_RELEASE);
 }
 
-// ---- Patch sets --------------------------------------------------------------------------------------------------
+// ---- patch sets --------------------------------------------------------------------------------------------------
 
-// An "image" of two 64 KB blocks side by side: the first committed and writable, the second a read-only view of a
-// section, whose pages can't be made writable, so a write there fails as it would on a protected page. Its bytes are
-// all zero. Released by free_split_image.
+// an "image" of two 64 KB blocks side by side: the first committed and writable, the second a read-only view of a
+// section, whose pages can't be made writable, so a write there fails as it would on a protected page. its bytes are
+// all zero. released by free_split_image.
 static uint8_t *split_image(HANDLE *section) {
     *section = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READONLY, 0, 0x10000, nullptr);
     if (!*section) return nullptr;
@@ -329,7 +330,7 @@ static void write_code_fails_on_a_page_that_cant_be_made_writable() {
     free_split_image(img, section);
 }
 
-// ---- Pointer slots -----------------------------------------------------------------------------------------------
+// ---- pointer slots -----------------------------------------------------------------------------------------------
 
 static void swap_slot_points_the_slot_elsewhere() {
     uint8_t *img = code_page();
@@ -371,7 +372,7 @@ static void swap_slot_leaves_a_slot_it_cant_use() {
     free_split_image(img, section);
 }
 
-// ---- Settings files ----------------------------------------------------------------------------------------------
+// ---- settings files ----------------------------------------------------------------------------------------------
 
 static void temp_ini(wchar_t *path, const wchar_t *text) {
     wchar_t dir[MAX_PATH];
@@ -446,7 +447,7 @@ static void get_choice_takes_a_name_or_its_number() {
     DeleteFileW(path);
 }
 
-// ---- The log -----------------------------------------------------------------------------------------------------
+// ---- the log -----------------------------------------------------------------------------------------------------
 
 struct Capture {
     char text[1 << 17];
@@ -467,7 +468,7 @@ static modkit::log::Options captured(int level) {
     return o;
 }
 
-// The n-th line (from 0) of the capture, without its newline.
+// the n-th line (from 0) of the capture, without its newline
 static const char *cap_line(int n, char *out, size_t size) {
     const char *p = g_cap.text;
     for (int i = 0; i < n && p; i++) p = strchr(p, '\n'), p = p ? p + 1 : nullptr;
@@ -662,7 +663,7 @@ static void log_queued_cuts_a_long_line_to_one_line() {
     CHECK(g_cap.lines == 1 && g_cap.n == 504 && g_cap.text[503] == '\n');
 }
 
-// ---- Runner ------------------------------------------------------------------------------------------------------
+// ---- runner ------------------------------------------------------------------------------------------------------
 
 struct Case {
     const char *name;

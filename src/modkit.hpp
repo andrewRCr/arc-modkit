@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 
-// modkit.hpp: every modkit header at once.
+// modkit.hpp: every modkit header at once
 //
-// modkit is code shared by DLL mods. Every header stands alone; include only the ones a mod uses.
+// modkit is code shared by DLL mods. every header stands alone; include only the ones a mod uses.
+
 #pragma once
 
 #include "check.hpp"

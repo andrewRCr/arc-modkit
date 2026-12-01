@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-// mem.hpp: reading memory that may not be there: game structures, followed through pointers that can be stale.
+// mem.hpp: reading memory that may not be there: game structures, followed through pointers that can be stale
+
 #pragma once
 
 #include <windows.h>
@@ -11,9 +12,9 @@
 
 namespace modkit {
 
-/// Copy n bytes from addr into out without faulting. An address below 0x10000 (a null pointer plus a field offset)
+/// copy n bytes from addr into out without faulting. an address below 0x10000 (a null pointer plus a field offset)
 /// always fails.
-/// @return false on failure, with out zeroed.
+/// @return false on failure, with out zeroed
 inline bool read(const void *addr, void *out, size_t n) {
     SIZE_T got = 0;
     memset(out, 0, n);
@@ -21,13 +22,13 @@ inline bool read(const void *addr, void *out, size_t n) {
     return ReadProcessMemory(GetCurrentProcess(), addr, out, n, &got) && got == n;
 }
 
-/// read for one value of type T.
+/// read for one value of type T
 template <class T>
 inline bool read(const void *addr, T *out) {
     return read(addr, out, sizeof *out);
 }
 
-/// A NUL-terminated string at p, copied into out with anything outside printable ASCII shown as '?'. A string longer
+/// a NUL-terminated string at p, copied into out with anything outside printable ASCII shown as '?'. a string longer
 /// than out is cut short; one that can't be read at all reads as "?".
 /// @param size out's size in bytes
 inline void read_text(const void *p, char *out, size_t size) {
@@ -48,7 +49,7 @@ inline void read_text(const void *p, char *out, size_t size) {
     if (!n) snprintf(out, size, "?");
 }
 
-/// The page holding p can be executed.
+/// the page holding p can be executed
 inline bool executable(const void *p) {
     MEMORY_BASIC_INFORMATION mbi;
     if (!VirtualQuery(p, &mbi, sizeof mbi)) return false;

@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MIT
 
 // patch.hpp: changes to a game's code made as one set: every patch's bytes checked first, then all written, or none;
-// and one pointer slot swapped, if it still holds the game's own pointer.
+// and one pointer slot swapped, if it still holds the game's own pointer
 //
-// A mod that changes several places in the game lists them as patches: where (an RVA), the bytes expected there and
+// a mod that changes several places in the game lists them as patches: where (an RVA), the bytes expected there and
 // the bytes that replace them. apply_patches checks every patch before it writes any, writes them in the list's order,
-// and if a write fails (its page can't be made writable), puts back the ones already written, newest first. The game
+// and if a write fails (its page can't be made writable), puts back the ones already written, newest first. the game
 // is left with every patch or, as far as the writes back allow, with none.
 //
-// A hook through a vtable takes one slot, which a game thread may read at any moment and another mod may want too.
+// a hook through a vtable takes one slot, which a game thread may read at any moment and another mod may want too.
 // swap_slot checks and writes it in one compare-exchange, so neither a half-written pointer nor another mod's hook
 // can come between the check and the write.
+
 #pragma once
 
 #include <windows.h>
@@ -23,8 +24,8 @@
 namespace modkit {
 
 namespace detail {
-/// Run write() with the n bytes at p made writable, then put their protection back and flush the instruction cache.
-/// @return false if they couldn't be made writable; write() isn't run then.
+/// run write() with the n bytes at p made writable, then put their protection back and flush the instruction cache
+/// @return false if they couldn't be made writable; write() isn't run then
 template <class F>
 inline bool with_writable(void *p, size_t n, F write) {
     DWORD old;
@@ -36,10 +37,10 @@ inline bool with_writable(void *p, size_t n, F write) {
 }
 }  // namespace detail
 
-/// Write n bytes over code or read-only data at p: its pages made writable, the bytes copied, their protection put
-/// back and the instruction cache flushed. A pointer-sized write to an address aligned to it (a vtable slot) is one
+/// write n bytes over code or read-only data at p: its pages made writable, the bytes copied, their protection put
+/// back and the instruction cache flushed. a pointer-sized write to an address aligned to it (a vtable slot) is one
 /// store, so another thread reading the slot meanwhile sees the old pointer or the new one, never a mix.
-/// @return false if the pages couldn't be made writable; nothing is written then.
+/// @return false if the pages couldn't be made writable; nothing is written then
 inline bool write_code(void *p, const void *bytes, size_t n) {
     return detail::with_writable(p, n, [&] {
         if (n == sizeof(uintptr_t) && (uintptr_t)p % sizeof(uintptr_t) == 0) {
@@ -52,9 +53,9 @@ inline bool write_code(void *p, const void *bytes, size_t n) {
     });
 }
 
-/// Point a pointer slot in code or read-only data (a vtable entry) at `to`, if it still holds `expect`, in one
+/// point a pointer slot in code or read-only data (a vtable entry) at `to`, if it still holds `expect`, in one
 /// compare-exchange: a thread reading the slot meanwhile sees the old pointer or the new one, and a pointer another mod
-/// writes there between the check and the write is left in place. A slot found holding anything else is left without
+/// writes there between the check and the write is left in place. a slot found holding anything else is left without
 /// its page's protection being touched; otherwise the protection is put back after.
 /// @param slot a pointer-sized slot, aligned to its size
 /// @param to the pointer it gets
@@ -72,7 +73,7 @@ inline bool swap_slot(void *slot, const void *to, const void *expect) {
     return writable && swapped;
 }
 
-/// One change: n bytes at rva, expected to be `expect`, to become `write`.
+/// one change: n bytes at rva, expected to be `expect`, to become `write`
 struct Patch {
     uint32_t rva;           ///< where, relative to the image's base
     uint32_t n;             ///< how many bytes, 1 to 256
@@ -81,7 +82,7 @@ struct Patch {
     const char *what;       ///< what it changes, for the mod's log
 };
 
-/// What apply_patches did. Exactly one of these holds: every patch was written (written == count); a patch's bytes
+/// what apply_patches did. exactly one of these holds: every patch was written (written == count); a patch's bytes
 /// weren't as expected (mismatch set, nothing written); or a write failed (failed set).
 struct PatchResult {
     size_t written = 0;              ///< patches written and left in place
@@ -92,11 +93,11 @@ struct PatchResult {
     size_t undone = 0;               ///< of those, how many were put back (before == undone: the image is as it was)
 };
 
-/// Check every patch's bytes in the image at base; if all are as expected, write them in order. If a write fails,
-/// put back the ones written before it, newest first. Patches in the list must not overlap.
+/// check every patch's bytes in the image at base; if all are as expected, write them in order. if a write fails,
+/// put back the ones written before it, newest first. patches in the list must not overlap.
 ///
-/// A patch can be a pointer slot, such as a vtable entry: its expected bytes the original pointer, its written bytes
-/// the new one. If the slot is pointer-sized and aligned, write_code writes it in one store. The check comes before
+/// a patch can be a pointer slot, such as a vtable entry: its expected bytes the original pointer, its written bytes
+/// the new one. if the slot is pointer-sized and aligned, write_code writes it in one store. the check comes before
 /// the write as a separate read, though, not a compare-exchange: a slot another thread or mod may change at the same
 /// time takes swap_slot instead.
 inline PatchResult apply_patches(uint8_t *base, const Patch *patches, size_t count) {
@@ -120,7 +121,7 @@ inline PatchResult apply_patches(uint8_t *base, const Patch *patches, size_t cou
     return r;
 }
 
-/// apply_patches for a patch array, its whole length.
+/// apply_patches for a patch array, its whole length
 template <size_t N>
 inline PatchResult apply_patches(uint8_t *base, const Patch (&patches)[N]) {
     return apply_patches(base, patches, N);
