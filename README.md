@@ -10,7 +10,8 @@ llvm-mingw's clang. MIT licensed (`LICENSE`).
 | `mem.hpp` | `modkit::read(addr, out, n)`: copy memory that may not be there without faulting; `read_text`: a NUL-terminated string, printable ASCII only; `executable(p)`. |
 | `hook.hpp` | `redirect_call(call, fn)`: point one rel32 call at a handler; `detour(at, n, fn, &orig)`: turn a function's first n bytes into a jump to a handler, with a trampoline to call the original; `alloc_near`, `put_jump` (`jump_size` bytes: 14 in a 64-bit process, 5 in a 32-bit one). |
 | `check.hpp` | `pe_timestamp(base)`; `bytes_at(base, rva, sig)`; `rel32_target`; `call_matches(base, rva, sig, target)`: a call with the bytes before it, aimed where expected. |
-| `ini.hpp` | `modkit::ini::module_dir`, `get_float`, `get_int`, and `get_choice`: one of a list of words (any case) or its number. |
+| `ini.hpp` | `modkit::ini::module_dir`; `beside_module`: a file beside the module, named as the module with another extension (its ini, its log); `get_float`, `get_int`, and `get_choice`: one of a list of words (any case) or its number. |
+| `patch.hpp` | `apply_patches(base, list)`: changes at several RVAs, each with the bytes expected there, checked first and then all written, the ones written put back if a later write fails; `write_code(p, bytes, n)`: one write over code or read-only data (a pointer-sized, aligned one in a single store). |
 | `version.hpp` | `MODKIT_VERSION`. |
 
 Every header stands alone and compiles under `-Wall -Wextra -Wdocumentation -Werror`, with or without

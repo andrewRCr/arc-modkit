@@ -232,6 +232,103 @@ static void call_matches_checks_the_bytes_and_the_target() {
     VirtualFree(img, 0, MEM_RELEASE);
 }
 
+// ---- Patch sets --------------------------------------------------------------------------------------------------
+
+// An "image" of two 64 KB blocks side by side: the first committed and writable, the second a read-only view of a
+// section, whose pages can't be made writable, so a write there fails as it would on a protected page. Its bytes are
+// all zero. Released by free_split_image.
+static uint8_t *split_image(HANDLE *section) {
+    *section = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READONLY, 0, 0x10000, nullptr);
+    if (!*section) return nullptr;
+    for (int tries = 0; tries < 16; tries++) {
+        uint8_t *at = (uint8_t *)VirtualAlloc(nullptr, 0x20000, MEM_RESERVE, PAGE_NOACCESS);
+        if (!at) break;
+        VirtualFree(at, 0, MEM_RELEASE);
+        uint8_t *a = (uint8_t *)VirtualAlloc(at, 0x10000, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+        if (!a) continue;
+        if (MapViewOfFileEx(*section, FILE_MAP_READ, 0, 0, 0x10000, at + 0x10000)) return a;
+        VirtualFree(a, 0, MEM_RELEASE);
+    }
+    CloseHandle(*section);
+    return nullptr;
+}
+
+static void free_split_image(uint8_t *img, HANDLE section) {
+    UnmapViewOfFile(img + 0x10000);
+    VirtualFree(img, 0, MEM_RELEASE);
+    CloseHandle(section);
+}
+
+static const uint8_t kOld[] = {0x75, 0x08}, kNew[] = {0x66, 0x90}, kZero[] = {0, 0}, kOne[] = {1, 1};
+
+static void apply_patches_writes_every_patch_in_order() {
+    uint8_t *img = code_page();
+    memcpy(img + 0x10, kOld, 2);
+    memcpy(img + 0x20, kOld, 2);
+    const modkit::Patch list[] = {{0x10, 2, kOld, kNew, "a"}, {0x20, 2, kOld, kNew, "b"}};
+    const modkit::PatchResult r = modkit::apply_patches(img, list);
+    CHECK(r.written == 2 && !r.mismatch && !r.failed);
+    CHECK(!memcmp(img + 0x10, kNew, 2) && !memcmp(img + 0x20, kNew, 2));
+    VirtualFree(img, 0, MEM_RELEASE);
+}
+
+static void apply_patches_writes_nothing_when_a_byte_differs() {
+    uint8_t *img = code_page();
+    memcpy(img + 0x10, kOld, 2);
+    img[0x20] = 0x75;
+    img[0x21] = 0x09;  // one byte off
+    const modkit::Patch list[] = {{0x10, 2, kOld, kNew, "a"}, {0x20, 2, kOld, kNew, "b"}};
+    const modkit::PatchResult r = modkit::apply_patches(img, list);
+    CHECK(r.written == 0 && r.mismatch == &list[1] && !r.failed);
+    CHECK(!memcmp(img + 0x10, kOld, 2));
+    VirtualFree(img, 0, MEM_RELEASE);
+}
+
+static void apply_patches_puts_back_what_it_wrote_when_a_write_fails() {
+    HANDLE section;
+    uint8_t *img = split_image(&section);
+    CHECK(img != nullptr);
+    if (!img) return;
+    memcpy(img + 0x10, kOld, 2);
+    memcpy(img + 0x20, kOld, 2);
+    const modkit::Patch list[] = {
+        {0x10, 2, kOld, kNew, "a"}, {0x20, 2, kOld, kNew, "b"}, {0x10010, 2, kZero, kOne, "read-only"}};
+    const modkit::PatchResult r = modkit::apply_patches(img, list);
+    CHECK(r.written == 0 && !r.mismatch && r.failed == &list[2] && r.error != 0);
+    CHECK(r.before == 2 && r.undone == 2);
+    CHECK(!memcmp(img + 0x10, kOld, 2) && !memcmp(img + 0x20, kOld, 2) && !memcmp(img + 0x10010, kZero, 2));
+    free_split_image(img, section);
+}
+
+static void write_code_keeps_the_page_protection() {
+    uint8_t *img = code_page();
+    DWORD old;
+    VirtualProtect(img, 0x1000, PAGE_EXECUTE_READ, &old);
+    CHECK(modkit::write_code(img + 8, kNew, 2) && !memcmp(img + 8, kNew, 2));
+    MEMORY_BASIC_INFORMATION mbi;
+    CHECK(VirtualQuery(img, &mbi, sizeof mbi) && mbi.Protect == PAGE_EXECUTE_READ);
+    VirtualFree(img, 0, MEM_RELEASE);
+}
+
+static void write_code_writes_an_aligned_pointer_whole() {
+    uint8_t *img = code_page();
+    const uintptr_t v = (uintptr_t)0x1122334455667788ull;
+    CHECK(modkit::write_code(img + sizeof(uintptr_t), &v, sizeof v));
+    uintptr_t got;
+    memcpy(&got, img + sizeof(uintptr_t), sizeof got);
+    CHECK(got == v);
+    VirtualFree(img, 0, MEM_RELEASE);
+}
+
+static void write_code_fails_on_a_page_that_cant_be_made_writable() {
+    HANDLE section;
+    uint8_t *img = split_image(&section);
+    CHECK(img != nullptr);
+    if (!img) return;
+    CHECK(!modkit::write_code(img + 0x10000, kOne, 2) && img[0x10000] == 0);
+    free_split_image(img, section);
+}
+
 // ---- Settings files ----------------------------------------------------------------------------------------------
 
 static void temp_ini(wchar_t *path, const wchar_t *text) {
@@ -253,6 +350,17 @@ static void module_dir_ends_with_a_separator() {
     CHECK(n > 0 && (dir[n - 1] == L'\\' || dir[n - 1] == L'/'));
     wchar_t tiny[4];
     CHECK(!modkit::ini::module_dir(nullptr, tiny, 4) && !tiny[0]);
+}
+
+static void beside_module_swaps_the_extension() {
+    wchar_t exe[MAX_PATH], ini[MAX_PATH];
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    CHECK(modkit::ini::beside_module(nullptr, L".ini", ini, MAX_PATH));
+    const size_t n = wcslen(exe);  // ...\modkit_test.exe -> ...\modkit_test.ini
+    CHECK(wcslen(ini) == n && !wcsncmp(ini, exe, n - 4) && !wcscmp(ini + n - 4, L".ini"));
+    CHECK(modkit::ini::beside_module(nullptr, L".settings", ini, MAX_PATH) && !wcscmp(ini + n - 4, L".settings"));
+    wchar_t tiny[8];
+    CHECK(!modkit::ini::beside_module(nullptr, L".ini", tiny, 8) && !tiny[0]);
 }
 
 static void get_float_reads_a_number_or_the_default() {
@@ -537,7 +645,14 @@ static const Case CASES[] = {
     CASE(bytes_at_matches_only_the_same_bytes),
     CASE(rel32_target_reads_calls_and_jumps),
     CASE(call_matches_checks_the_bytes_and_the_target),
+    CASE(apply_patches_writes_every_patch_in_order),
+    CASE(apply_patches_writes_nothing_when_a_byte_differs),
+    CASE(apply_patches_puts_back_what_it_wrote_when_a_write_fails),
+    CASE(write_code_keeps_the_page_protection),
+    CASE(write_code_writes_an_aligned_pointer_whole),
+    CASE(write_code_fails_on_a_page_that_cant_be_made_writable),
     CASE(module_dir_ends_with_a_separator),
+    CASE(beside_module_swaps_the_extension),
     CASE(get_float_reads_a_number_or_the_default),
     CASE(get_int_reads_a_number_or_the_default),
     CASE(get_choice_takes_a_name_or_its_number),

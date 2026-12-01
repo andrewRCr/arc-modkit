@@ -10,4 +10,5 @@
 #include "ini.hpp"
 #include "log.hpp"
 #include "mem.hpp"
+#include "patch.hpp"
 #include "version.hpp"

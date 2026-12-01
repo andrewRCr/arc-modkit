@@ -25,6 +25,35 @@ inline bool module_dir(HMODULE module, wchar_t *out, size_t size) {
     return n > 0;
 }
 
+/// A file beside a module, named as the module with another extension: for a module "X:\\game\\TLOU2_Mod.asi" and
+/// ext ".ini", "X:\\game\\TLOU2_Mod.ini". A mod finds its settings and log this way, so renaming the module renames
+/// them too.
+/// @param ext the new extension, with its dot
+/// @param size out's size in wide characters
+/// @return false (and out empty) if the module's path can't be found or the result doesn't fit.
+inline bool beside_module(HMODULE module, const wchar_t *ext, wchar_t *out, size_t size) {
+    if (!size) return false;
+    out[0] = 0;
+    DWORD n = GetModuleFileNameW(module, out, (DWORD)size);
+    if (!n || n >= size) {
+        out[0] = 0;
+        return false;
+    }
+    size_t dot = n;
+    for (size_t i = n; i-- > 0 && out[i] != L'\\' && out[i] != L'/';)
+        if (out[i] == L'.') {
+            dot = i;
+            break;
+        }
+    const size_t e = wcslen(ext);
+    if (dot + e >= size) {
+        out[0] = 0;
+        return false;
+    }
+    wmemcpy(out + dot, ext, e + 1);
+    return true;
+}
+
 /// A number, or def if the key is missing or doesn't start with one.
 inline float get_float(const wchar_t *path, const wchar_t *section, const wchar_t *key, float def) {
     wchar_t buf[64], *end;
