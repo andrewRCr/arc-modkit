@@ -329,6 +329,48 @@ static void write_code_fails_on_a_page_that_cant_be_made_writable() {
     free_split_image(img, section);
 }
 
+// ---- Pointer slots -----------------------------------------------------------------------------------------------
+
+static void swap_slot_points_the_slot_elsewhere() {
+    uint8_t *img = code_page();
+    uintptr_t *slot = (uintptr_t *)img + 2;
+    *slot = (uintptr_t)kOld;
+    DWORD old;
+    VirtualProtect(img, 0x1000, PAGE_READONLY, &old);
+    CHECK(modkit::swap_slot(slot, kNew, kOld) && *slot == (uintptr_t)kNew);
+    MEMORY_BASIC_INFORMATION mbi;
+    CHECK(VirtualQuery(img, &mbi, sizeof mbi) && mbi.Protect == PAGE_READONLY);
+    VirtualFree(img, 0, MEM_RELEASE);
+}
+
+static void swap_slot_leaves_a_slot_holding_another_pointer() {
+    uint8_t *img = code_page();
+    uintptr_t *slot = (uintptr_t *)img + 2;
+    *slot = (uintptr_t)kZero;  // another mod's hook
+    DWORD old;
+    VirtualProtect(img, 0x1000, PAGE_READONLY, &old);
+    CHECK(!modkit::swap_slot(slot, kNew, kOld) && *slot == (uintptr_t)kZero);
+    MEMORY_BASIC_INFORMATION mbi;
+    CHECK(VirtualQuery(img, &mbi, sizeof mbi) && mbi.Protect == PAGE_READONLY);
+    VirtualFree(img, 0, MEM_RELEASE);
+}
+
+static void swap_slot_leaves_a_slot_it_cant_use() {
+    uint8_t *img = code_page();
+    memset(img, 0, 0x1000);
+    CHECK(!modkit::swap_slot(img + 1, kNew, nullptr) && img[1] == 0);  // not aligned
+    DWORD old;
+    VirtualProtect(img, 0x1000, PAGE_NOACCESS, &old);
+    CHECK(!modkit::swap_slot(img, kNew, nullptr));  // not readable
+    VirtualFree(img, 0, MEM_RELEASE);
+    HANDLE section;
+    img = split_image(&section);
+    CHECK(img != nullptr);
+    if (!img) return;
+    CHECK(!modkit::swap_slot(img + 0x10000, kNew, nullptr) && *(uintptr_t *)(img + 0x10000) == 0);  // read-only view
+    free_split_image(img, section);
+}
+
 // ---- Settings files ----------------------------------------------------------------------------------------------
 
 static void temp_ini(wchar_t *path, const wchar_t *text) {
@@ -651,6 +693,9 @@ static const Case CASES[] = {
     CASE(write_code_keeps_the_page_protection),
     CASE(write_code_writes_an_aligned_pointer_whole),
     CASE(write_code_fails_on_a_page_that_cant_be_made_writable),
+    CASE(swap_slot_points_the_slot_elsewhere),
+    CASE(swap_slot_leaves_a_slot_holding_another_pointer),
+    CASE(swap_slot_leaves_a_slot_it_cant_use),
     CASE(module_dir_ends_with_a_separator),
     CASE(beside_module_swaps_the_extension),
     CASE(get_float_reads_a_number_or_the_default),
