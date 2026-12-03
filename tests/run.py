@@ -9,6 +9,10 @@
 # each tests/<name>_test.cpp into <name>_test.exe in arc-modkit's build/ (which Git ignores) and runs it, under Wine
 # when not on Windows (wine from PATH, or --wine; WINEPREFIX as set in the environment). a case named on the command
 # line runs in the test that has it. exit status 0 if everything passes.
+#
+# each test program carries a manifest that runs it as its invoker, built with the compiler's windres: Windows treats
+# a 32-bit program without one whose name reads like an installer's (patch_test.exe) as one, and won't start it
+# without elevation. Wine doesn't, so the runner checks every program for the manifest.
 
 import os
 import subprocess
@@ -18,6 +22,29 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(os.path.dirname(HERE), 'src')
 FLAGS = ['-std=c++20', '-fno-exceptions', '-fno-rtti', '-O2', '-Wall', '-Wextra', '-Wdocumentation', '-Werror']
+MANIFEST = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+</assembly>
+'''
+
+
+def manifest_object(cxx, out):
+    """an object holding the manifest, for every test program to link"""
+    windres = 'windres'.join(cxx.rsplit('clang++', 1))
+    manifest, rc, obj = (os.path.join(out, 'test' + ext) for ext in ('.manifest', '.rc', '.o'))
+    with open(manifest, 'w', newline='\n') as f:
+        f.write(MANIFEST)
+    with open(rc, 'w', newline='\n') as f:
+        f.write(f'1 24 "{manifest.replace(os.sep, "/")}"\n')  # resource 1 of type RT_MANIFEST
+    subprocess.run([windres, '--no-preprocess', rc, '-O', 'coff', '-o', obj], check=True)
+    return obj
 
 
 def main():
@@ -47,10 +74,17 @@ def main():
     os.makedirs(out, exist_ok=True)
     env = dict(os.environ, WINEDEBUG=os.environ.get('WINEDEBUG', '-all'))
     tests = sorted(f[:-4] for f in os.listdir(HERE) if f.endswith('_test.cpp'))
+    manifest = manifest_object(cxx, out)
     exes = {}
     for test in tests:
         exes[test] = os.path.join(out, test + '.exe')
-        subprocess.run([cxx, *FLAGS, '-static', '-o', exes[test], os.path.join(HERE, test + '.cpp')], check=True)
+        subprocess.run([cxx, *FLAGS, '-static', '-o', exes[test], os.path.join(HERE, test + '.cpp'), manifest],
+                       check=True)
+        with open(exes[test], 'rb') as f:
+            ok = b'level="asInvoker"' in f.read()
+        print(f'{"ok  " if ok else "FAIL"}  {test}.exe runs as its invoker (its manifest)', flush=True)
+        if not ok:
+            failed.append(test + '.exe')
     prefix = [] if os.name == 'nt' else [wine]
     wanted = {test: [] for test in tests}
     if args:
