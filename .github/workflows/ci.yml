@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: MIT
+
+# ci.yml: build and run arc-modkit's tests on Windows, for 64-bit and 32-bit, with the llvm-mingw release the mods use
+#
+# each header is compiled on its own and each test file built and run, once with each compiler: the hooking cases use
+# machine code for the build's own architecture.
+
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        target: [x86_64, i686]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch llvm-mingw 20261117 (UCRT)
+        shell: pwsh
+        run: |
+          $zip = "llvm-mingw-20261117-ucrt-x86_64.zip"
+          Invoke-WebRequest "https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/$zip" -OutFile $zip
+          $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          $want = "4d002e330a0f703625aa5ccbc37e96f8f824413e163bfc7336774aabd2c3a412"
+          if ($sha -ne $want) { throw "unexpected sha256 $sha" }
+          tar -xf $zip -C "$env:RUNNER_TEMP"
+      - name: Build and test (${{ matrix.target }})
+        shell: pwsh
+        env:
+          CXX: ${{ runner.temp }}\llvm-mingw-20261117-ucrt-x86_64\bin\${{ matrix.target }}-w64-mingw32-clang++.exe
+        run: python tests/run.py "$env:CXX"
