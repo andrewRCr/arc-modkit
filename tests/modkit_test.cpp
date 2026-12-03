@@ -6,7 +6,7 @@
 //
 // runs every case, or only the ones named. prints each case's result and a count; exit status 0 if all pass.
 
-#include "../src/modkit.hpp"
+#include "../src/modkit.h"
 
 #include <stdio.h>
 #include <string.h>

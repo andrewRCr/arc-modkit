@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// patch.hpp: changes to a game's code made as one set: every patch's bytes checked first, then all written, or none;
+// patch.h: changes to a game's code made as one set: every patch's bytes checked first, then all written, or none;
 // and one pointer slot swapped, if it still holds the game's own pointer
 //
 // a mod that changes several places in the game lists them as patches: where (an RVA), the bytes expected there and
@@ -19,7 +19,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "check.hpp"
+#include "check.h"
 
 namespace modkit {
 

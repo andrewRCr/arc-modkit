@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// hook.hpp: hooking without a library: a call pointed somewhere else, or a function's start turned into a jump
+// hook.h: hooking without a library: a call pointed somewhere else, or a function's start turned into a jump
 //
 // both go through a jump placed in memory within a rel32 jump of the patched code, so the patch itself is a 5-byte
 // call or jump wherever the handler is. in a 64-bit process that jump is 14 bytes, absolute, and the memory is looked

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// log.hpp: a mod's log, written from any thread with one call
+// log.h: a mod's log, written from any thread with one call
 //
 // one call, modkit::log::line(level, printf format, ...), from any thread, with its options set once when it opens.
 // each line starts with the milliseconds since the log opened (and, if asked, the time of day) and goes to the log

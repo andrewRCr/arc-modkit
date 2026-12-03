@@ -31,7 +31,7 @@ def main():
         del args[i:i + 2]
     failed = 0
     with tempfile.TemporaryDirectory() as tmp:
-        for h in sorted(f for f in os.listdir(SRC) if f.endswith('.hpp')):
+        for h in sorted(f for f in os.listdir(SRC) if f.endswith('.h')):
             tu = os.path.join(tmp, h + '.cpp')
             with open(tu, 'w') as f:
                 f.write(f'#include "{os.path.join(SRC, h)}"\n')

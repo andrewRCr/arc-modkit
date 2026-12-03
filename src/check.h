@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 
-// check.hpp: checks that a game is the build a mod was made for
+// check.h: checks that a game is the build a mod was made for
 //
 // its executable's PE timestamp, and the code a patch expects at the addresses it patches. addresses are relative to
 // the image's base (RVAs).
 
 #pragma once
 
-#include "mem.hpp"
+#include "mem.h"
 
 namespace modkit {
 

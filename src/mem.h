@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// mem.hpp: reading memory that may not be there: game structures, followed through pointers that can be stale
+// mem.h: reading memory that may not be there: game structures, followed through pointers that can be stale
 
 #pragma once
 

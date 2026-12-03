@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// ini.hpp: settings files: a mod's .ini beside its DLL, read with the Windows profile functions
+// ini.h: settings files: a mod's .ini beside its DLL, read with the Windows profile functions
 
 #pragma once
 
