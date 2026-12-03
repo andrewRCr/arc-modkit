@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 
-# run.py: build and run modkit's tests
+# run.py: build and run arc-modkit's tests
 #
 #   run.py <x86_64-w64-mingw32-clang++ | i686-w64-mingw32-clang++> [--wine <wine>] [case ...]
 #
 # compiles each header on its own, with and without WIN32_LEAN_AND_MEAN, with the warnings a mod builds with; builds
-# modkit_test.exe into modkit's build/ (which Git ignores) and runs it, under Wine when not on Windows (wine from PATH,
-# or --wine; WINEPREFIX as set in the environment). exit status 0 if everything passes.
+# each tests/<name>_test.cpp into <name>_test.exe in arc-modkit's build/ (which Git ignores) and runs it, under Wine
+# when not on Windows (wine from PATH, or --wine; WINEPREFIX as set in the environment). a case named on the command
+# line runs in the test that has it. exit status 0 if everything passes.
 
 import os
 import subprocess
@@ -29,7 +30,7 @@ def main():
         i = args.index('--wine')
         wine = args[i + 1]
         del args[i:i + 2]
-    failed = 0
+    failed = []
     with tempfile.TemporaryDirectory() as tmp:
         for h in sorted(f for f in os.listdir(SRC) if f.endswith('.h')):
             tu = os.path.join(tmp, h + '.cpp')
@@ -41,15 +42,32 @@ def main():
                 print(f'{"ok  " if r.returncode == 0 else "FAIL"}  {h} compiles on its own{how}', flush=True)
                 if r.returncode:
                     print(r.stderr)
-                    failed += 1
+                    failed.append(h)
     out = os.path.join(os.path.dirname(HERE), 'build')
     os.makedirs(out, exist_ok=True)
-    exe = os.path.join(out, 'modkit_test.exe')
-    subprocess.run([cxx, *FLAGS, '-static', '-o', exe, os.path.join(HERE, 'modkit_test.cpp')], check=True)
-    cmd = [exe, *args] if os.name == 'nt' else [wine, exe, *args]
     env = dict(os.environ, WINEDEBUG=os.environ.get('WINEDEBUG', '-all'))
-    r = subprocess.run(cmd, env=env)
-    sys.exit(1 if failed or r.returncode else 0)
+    tests = sorted(f[:-4] for f in os.listdir(HERE) if f.endswith('_test.cpp'))
+    exes = {}
+    for test in tests:
+        exes[test] = os.path.join(out, test + '.exe')
+        subprocess.run([cxx, *FLAGS, '-static', '-o', exes[test], os.path.join(HERE, test + '.cpp')], check=True)
+    prefix = [] if os.name == 'nt' else [wine]
+    wanted = {test: [] for test in tests}
+    if args:
+        # each name goes to the test that has it
+        has = {test: subprocess.run([*prefix, exes[test], '--list'], env=env, capture_output=True,
+                                    text=True).stdout.split() for test in tests}
+        unknown = [name for name in args if not any(name in has[t] for t in tests)]
+        if unknown:
+            sys.exit('no case named ' + ', '.join(unknown))
+        wanted = {test: [n for n in args if n in has[test]] for test in tests}
+        wanted = {test: names for test, names in wanted.items() if names}
+    for test, names in wanted.items():
+        print(f'== {test}', flush=True)
+        if subprocess.run([*prefix, exes[test], *names], env=env).returncode:
+            failed.append(test)
+    print('all tests passed' if not failed else 'FAILED: ' + ', '.join(failed))
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == '__main__':
