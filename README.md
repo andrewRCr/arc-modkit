@@ -1,8 +1,8 @@
 # arc-modkit
 
 The shared code that my DLL mods for Windows games are built on: a log, memory reads, hooking, checks that the game is
-the build a mod was made for, settings files, and the harness their tests run on. It is part of the same work as the
-mods that carry it, and lives at https://github.com/andrewRCr/arc-modkit.
+the build a mod was made for, finding code by its bytes, settings files, and the harness their tests run on. It is part
+of the same work as the mods that carry it, and lives at https://github.com/andrewRCr/arc-modkit.
 
 C++20, header-only, no outside libraries, for 64-bit (x86-64) and 32-bit (x86) games; built with llvm-mingw's clang.
 MIT licensed (`LICENSE`). Its C++ namespace is `modkit`.
@@ -17,6 +17,7 @@ the copy it was built and tested with until it chooses to take a newer one.
 | `hook.h` | `redirect_call(call, fn)`: point one rel32 call at a handler; `detour(at, n, fn, &orig)`: turn a function's first n bytes into a jump to a handler, with a trampoline to call the original; `alloc_near`, `put_jump` (`jump_size` bytes: 14 in a 64-bit process, 5 in a 32-bit one). |
 | `check.h` | `pe_timestamp(base)`; `bytes_at(base, rva, sig)`; `rel32_target`; `call_matches(base, rva, sig, target)`: a call with the bytes before it, aimed where expected. |
 | `ini.h` | `modkit::ini::module_dir`; `beside_module`: a file beside the module, named as the module with another extension (its ini, its log); `get_float`, `get_int`, and `get_choice`: one of a list of words (any case) or its number. |
+| `scan.h` | Finding a game's code by its bytes, so a mod carries no addresses: `parse` a pattern (`"48 8b 05 ?? ?? ?? ??"`), `find` many in one pass, `masked_hash` a whole function with the bytes a build moves left out, `jumps_to` an address, a `section` by name; for 64-bit images, the exception table (`extents`) and the int3 `padding` between functions, for jumps of a mod's own. |
 | `patch.h` | `apply_patches(base, list)`: changes at several RVAs, each with the bytes expected there, checked first and then all written, the ones written put back if a later write fails; `write_code(p, bytes, n)`: one write over code or read-only data (a pointer-sized, aligned one in a single store); `swap_slot(slot, to, expect)`: a pointer slot (a vtable entry) pointed elsewhere if it still holds the game's own, in one compare-exchange. |
 | `version.h` | `MODKIT_VERSION`. |
 | `test.h` | For tests only: `modkit::test::run(cases, argc, argv)` runs a test file's cases (`CASE(fn)`), all of them or those named on the command line, and returns the exit status; `CHECK(cond)` and `check(ok, what)`; `skip(why)`; `option("--name")` reads an option's value; `--list` prints the case names; a crash fails the program and names its case. |

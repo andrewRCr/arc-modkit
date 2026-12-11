@@ -12,4 +12,5 @@
 #include "log.h"
 #include "mem.h"
 #include "patch.h"
+#include "scan.h"
 #include "version.h"
