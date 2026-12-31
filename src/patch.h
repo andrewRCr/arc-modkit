@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 // patch.h: changes to a game's code made as one set: every patch's bytes checked first, then all written, or none;
-// and one pointer slot swapped, if it still holds the game's own pointer
+// one pointer slot swapped, if it still holds the game's own pointer; and the slot an import is called through
 //
 // a mod that changes several places in the game lists them as patches: where (an RVA), the bytes expected there and
 // the bytes that replace them. apply_patches checks every patch before it writes any, writes them in the list's order,
@@ -71,6 +71,29 @@ inline bool swap_slot(void *slot, const void *to, const void *expect) {
                                               __ATOMIC_SEQ_CST);
     });
     return writable && swapped;
+}
+
+/// the pointer through which a module calls a function it imports by name. it is plain data, so a mod can stand in for
+/// a call into another DLL without changing any code.
+/// @param base the module in memory
+/// @param dll the DLL it imports from, in any case ("user32.dll")
+/// @param function the function's name, exactly
+/// @return the slot, or nullptr if the module doesn't import the function by name from that DLL
+inline void **import_slot(void *base, const char *dll, const char *function) {
+    auto *const at = (uint8_t *)base;
+    const auto *nt = (const IMAGE_NT_HEADERS *)(at + ((const IMAGE_DOS_HEADER *)at)->e_lfanew);
+    const uint32_t imports = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
+    if (!imports) return nullptr;
+    for (auto *d = (const IMAGE_IMPORT_DESCRIPTOR *)(at + imports); d->Name; d++) {
+        if (!d->OriginalFirstThunk || _stricmp((const char *)(at + d->Name), dll)) continue;
+        const auto *names = (const IMAGE_THUNK_DATA *)(at + d->OriginalFirstThunk);
+        for (size_t i = 0; names[i].u1.AddressOfData; i++) {
+            if (IMAGE_SNAP_BY_ORDINAL(names[i].u1.Ordinal)) continue;
+            const auto *by_name = (const IMAGE_IMPORT_BY_NAME *)(at + names[i].u1.AddressOfData);
+            if (!strcmp((const char *)by_name->Name, function)) return (void **)(at + d->FirstThunk) + i;
+        }
+    }
+    return nullptr;
 }
 
 /// one change: n bytes at rva, expected to be `expect`, to become `write`

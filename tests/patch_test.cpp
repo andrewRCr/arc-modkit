@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// patch_test.cpp: tests of patch.h, patch sets, code writes and pointer slots
+// patch_test.cpp: tests of patch.h: patch sets, code writes, pointer slots and imports
 //
 //   patch_test.exe [case ...]
 
@@ -153,6 +153,24 @@ static void swap_slot_leaves_a_slot_it_cant_use() {
     free_split_image(img, section);
 }
 
+// ---- imports -----------------------------------------------------------------------------------------------------
+
+static void import_slot_finds_what_this_program_calls_through() {
+    void **slot = modkit::import_slot(GetModuleHandleW(nullptr), "kernel32.DLL", "VirtualProtect");
+    CHECK(slot != nullptr);
+    if (!slot) return;
+    CHECK(*slot == (void *)VirtualProtect);
+    CHECK(*slot == (void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "VirtualProtect"));
+}
+
+static void import_slot_finds_nothing_that_isnt_imported() {
+    void *self = GetModuleHandleW(nullptr);
+    CHECK(!modkit::import_slot(self, "kernel32.dll", "virtualprotect"));      // another case
+    CHECK(!modkit::import_slot(self, "user32.dll", "VirtualProtect"));        // another DLL
+    CHECK(!modkit::import_slot(self, "kernel32.dll", "NoSuchFunctionHere"));
+    CHECK(!modkit::import_slot(self, "nosuch.dll", "VirtualProtect"));
+}
+
 static const modkit::test::Case CASES[] = {
     CASE(apply_patches_writes_every_patch_in_order),
     CASE(apply_patches_writes_nothing_when_a_byte_differs),
@@ -163,6 +181,8 @@ static const modkit::test::Case CASES[] = {
     CASE(swap_slot_points_the_slot_elsewhere),
     CASE(swap_slot_leaves_a_slot_holding_another_pointer),
     CASE(swap_slot_leaves_a_slot_it_cant_use),
+    CASE(import_slot_finds_what_this_program_calls_through),
+    CASE(import_slot_finds_nothing_that_isnt_imported),
 };
 
 int main(int argc, char **argv) { return modkit::test::run(CASES, argc, argv); }

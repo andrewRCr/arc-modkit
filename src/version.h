@@ -7,4 +7,4 @@
 #pragma once
 
 /// modkit's version, as major.minor.patch
-#define MODKIT_VERSION "0.4.0"
+#define MODKIT_VERSION "0.5.0"

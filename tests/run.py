@@ -78,8 +78,9 @@ def main():
     exes = {}
     for test in tests:
         exes[test] = os.path.join(out, test + '.exe')
-        subprocess.run([cxx, *FLAGS, '-static', '-o', exes[test], os.path.join(HERE, test + '.cpp'), manifest],
-                       check=True)
+        # gdi32 is for window.h
+        subprocess.run([cxx, *FLAGS, '-static', '-o', exes[test], os.path.join(HERE, test + '.cpp'), manifest,
+                        '-lgdi32'], check=True)
         with open(exes[test], 'rb') as f:
             ok = b'level="asInvoker"' in f.read()
         print(f'{"ok  " if ok else "FAIL"}  {test}.exe runs as its invoker (its manifest)', flush=True)
