@@ -46,7 +46,9 @@ inline bool write_code(void *p, const void *bytes, size_t n) {
         if (n == sizeof(uintptr_t) && (uintptr_t)p % sizeof(uintptr_t) == 0) {
             uintptr_t v;
             memcpy(&v, bytes, sizeof v);
-            __atomic_store_n((uintptr_t *)p, v, __ATOMIC_SEQ_CST);
+            // a plain store: a locked one across two cache lines faults on a system set to catch that. the compiler may
+            // take p to be aligned and drop the check above, and the slots of an exe's import table aren't always
+            __atomic_store_n((uintptr_t *)p, v, __ATOMIC_RELEASE);
         } else {
             memcpy(p, bytes, n);
         }

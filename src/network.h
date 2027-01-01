@@ -34,13 +34,13 @@ inline constexpr DWORD kHostNotFound = 11001;   ///< WSAHOST_NOT_FOUND: what a l
 /// what a stand-in gives for a lookup that can't be one (refused() makes them), which Windows never gives: an error
 /// number with the bit set that Windows leaves to programs
 inline constexpr DWORD kCheck = 0x20006d6b;
+inline constexpr Socket kNoSocket = ~(Socket)0;  ///< INVALID_SOCKET, which refused() tries a connection with
 
 enum Call { CONNECT, WSA_CONNECT, SEND_TO, WSA_SEND_TO, ADDR_INFO, ADDR_INFO_W, HOST_BY_NAME, HOST_BY_ADDR, CALLS };
 
 inline void *real[CALLS];                                 ///< each call as the exe had it
 inline volatile LONG told[CALLS];                         ///< the exe has been refused it, and on_refused told
 inline void (*on_refused)(const char *, const char *);    ///< what block was given to call
-inline volatile DWORD checking;                           ///< the thread in refused(), whose calls aren't the exe's
 
 inline void note(Call call, const char *host);
 
@@ -60,74 +60,83 @@ inline bool stays(const void *address, int size) {
 /// a name that is this computer: none given, localhost, or a loopback address in figures
 template <class Char>
 inline bool stays(const Char *host) {
+    const auto figures = [host] {
+        for (size_t i = 0; host[i]; i++)
+            if ((host[i] < '0' || host[i] > '9') && host[i] != '.') return false;
+        return true;
+    };
     const auto is = [host](const char *text, bool whole) {
         size_t i = 0;
         for (; text[i]; i++)
             if ((host[i] | (host[i] >= 'A' && host[i] <= 'Z' ? 0x20 : 0)) != text[i]) return false;
         return !whole || !host[i];
     };
-    return !host || !host[0] || is("localhost", true) || is("127.", false) || is("::1", true);
+    return !host || !host[0] || is("localhost", true) || (is("127.", false) && figures()) || is("::1", true);
 }
 
-/// the error for a name looked up: one of more than 255 characters isn't a name
+// what refused() tries is told apart by what it asks, not by who asks: another mod's copy of this header may be the one
+// asking, and no game can mean anything by a connection with no socket or a name too long to be one
+
+/// refuse a connection or a datagram
+inline int refuse(Call call, Socket s) {
+    if (s != kNoSocket) note(call, nullptr);
+    return SetLastError(kUnreachable), -1;
+}
+
+/// refuse a name looked up: one of more than 255 characters isn't a name
+/// @param text the name as it is told
 template <class Char>
-inline DWORD no_host(const Char *host) {
+inline void refuse_name(Call call, const Char *host, const char *text) {
     size_t n = 0;
     while (n < 256 && host[n]) n++;
-    return n < 256 ? kHostNotFound : kCheck;
+    if (n < 256) note(call, text);
+    SetLastError(n < 256 ? kHostNotFound : kCheck);
 }
 
 inline int WINAPI connect_(Socket s, const void *to, int size) {
     if (stays(to, size)) return ((decltype(&connect_))real[CONNECT])(s, to, size);
-    note(CONNECT, nullptr);
-    return SetLastError(kUnreachable), -1;
+    return refuse(CONNECT, s);
 }
 
 inline int WINAPI wsa_connect(Socket s, const void *to, int size, void *in, void *out, void *q, void *g) {
     if (stays(to, size)) return ((decltype(&wsa_connect))real[WSA_CONNECT])(s, to, size, in, out, q, g);
-    note(WSA_CONNECT, nullptr);
-    return SetLastError(kUnreachable), -1;
+    return refuse(WSA_CONNECT, s);
 }
 
 // with no address, a datagram goes where its socket is connected to, which connect_ has passed
 inline int WINAPI send_to(Socket s, const char *data, int n, int flags, const void *to, int size) {
     if (!to || stays(to, size)) return ((decltype(&send_to))real[SEND_TO])(s, data, n, flags, to, size);
-    note(SEND_TO, nullptr);
-    return SetLastError(kUnreachable), -1;
+    return refuse(SEND_TO, s);
 }
 
 inline int WINAPI wsa_send_to(Socket s, void *data, DWORD n, DWORD *sent, DWORD flags, const void *to, int size,
                               void *overlapped, void *done) {
     if (!to || stays(to, size))
         return ((decltype(&wsa_send_to))real[WSA_SEND_TO])(s, data, n, sent, flags, to, size, overlapped, done);
-    note(WSA_SEND_TO, nullptr);
-    return SetLastError(kUnreachable), -1;
+    return refuse(WSA_SEND_TO, s);
 }
 
 inline int WINAPI addr_info(const char *host, const char *service, const void *hints, void **found) {
     if (stays(host)) return ((decltype(&addr_info))real[ADDR_INFO])(host, service, hints, found);
-    note(ADDR_INFO, host);
     if (found) *found = nullptr;
-    return SetLastError(no_host(host)), (int)kHostNotFound;
+    return refuse_name(ADDR_INFO, host, host), (int)kHostNotFound;
 }
 
 inline int WINAPI addr_info_w(const wchar_t *host, const wchar_t *service, const void *hints, void **found) {
     if (stays(host)) return ((decltype(&addr_info_w))real[ADDR_INFO_W])(host, service, hints, found);
     char text[256];
     const bool fits = WideCharToMultiByte(CP_UTF8, 0, host, -1, text, sizeof text, nullptr, nullptr) > 0;
-    note(ADDR_INFO_W, fits ? text : nullptr);
     if (found) *found = nullptr;
-    return SetLastError(no_host(host)), (int)kHostNotFound;
+    return refuse_name(ADDR_INFO_W, host, fits ? text : nullptr), (int)kHostNotFound;
 }
 
 inline void *WINAPI host_by_name(const char *host) {
     if (stays(host)) return ((decltype(&host_by_name))real[HOST_BY_NAME])(host);
-    note(HOST_BY_NAME, host);
-    return SetLastError(no_host(host)), nullptr;
+    return refuse_name(HOST_BY_NAME, host, host), nullptr;
 }
 
 inline void *WINAPI host_by_addr(const char *, int size, int) {
-    note(HOST_BY_ADDR, nullptr);
+    if (size) note(HOST_BY_ADDR, nullptr);
     return SetLastError(size ? kHostNotFound : kCheck), nullptr;
 }
 
@@ -161,7 +170,6 @@ inline constexpr const char *kOthers[] = {"WSAIoctl",          "WSASendMsg",    
 inline constexpr const char *kLibraries[] = {"ws2_32.dll", "wsock32.dll"};
 
 inline void note(Call call, const char *host) {
-    if (GetCurrentThreadId() == checking) return;
     if (!InterlockedExchange(&told[call], 1) && on_refused) on_refused(kImports[call].name, host);
 }
 
@@ -189,7 +197,7 @@ inline const char *block(void *base, void (*on_refused)(const char *call, const 
         void *const ours = detail::stand_in(i);
         if (i == detail::CONNECT) connects = true;
         if (*slot == ours) return;
-        detail::real[i] = *slot;
+        if (!detail::real[i]) detail::real[i] = *slot;  // later, what is there may lead back here
         if (!*slot || !write_code(slot, &ours, sizeof ours)) wrong = detail::kImports[i].name;
     });
     for (const char *dll : detail::kLibraries)
@@ -214,10 +222,11 @@ inline Refused refused(void *base) {
     for (int i = 0; i < 300; i++) name[i] = 'x', wide[i] = L'x';
     name[300] = 0, wide[300] = 0;
     const uint8_t out[16] = {detail::kIp4, 0, 0, 9, 192, 0, 2, 1};  // 192.0.2.1, an address kept for examples
-    constexpr detail::Socket none = ~(detail::Socket)0;
-    detail::checking = GetCurrentThreadId();
+    constexpr detail::Socket none = detail::kNoSocket;
     detail::each_slot(base, [&](void **slot, detail::Call i) {
         using namespace detail;
+        r.calls++;
+        if (!*slot) return;
         void *found = nullptr;
         DWORD want = kCheck, sent = 0;
         SetLastError(0);
@@ -237,10 +246,8 @@ inline Refused refused(void *base) {
             case HOST_BY_NAME: ((decltype(&host_by_name))*slot)(name); break;
             default: ((decltype(&host_by_addr))*slot)((const char *)out + 4, 0, kIp4); break;
         }
-        r.calls++;
         r.refused += GetLastError() == want;
     });
-    detail::checking = 0;
     return r;
 }
 

@@ -44,6 +44,7 @@ static void start_over() {
     }
     kept = true;
     for (volatile LONG &told : network::detail::told) told = 0;
+    for (void *&real : network::detail::real) real = nullptr;
     network::detail::on_refused = nullptr;
     g_told = 0;
 }
@@ -166,6 +167,7 @@ static void only_this_computers_addresses_and_names_stay() {
     CHECK(!stays(&six, sizeof six));
     CHECK(stays("") && stays("::1") && stays(L"LOCALHOST"));
     CHECK(!stays("localhost.example.com") && !stays("local") && !stays("1270.example.com") && !stays("::12"));
+    CHECK(stays("127.0.0.1") && stays(L"127.1") && !stays("127.example.com") && !stays(L"127.0.0.1.example.com"));
 }
 
 static void each_call_is_told_once_with_the_host_asked_for() {
@@ -196,6 +198,22 @@ static void a_check_says_whether_each_is_refused_and_tells_nobody() {
     CHECK(slot && modkit::write_code(slot, &network::detail::real[network::detail::CONNECT], sizeof(void *)));
     r = network::refused(self());
     CHECK(r.calls == network::detail::CALLS && r.refused == r.calls - 1);
+}
+
+// two mods each hold a copy of this header, and one's check goes through the other's stand-ins: the same calls, made
+// from outside this copy
+static void another_copys_check_is_refused_and_tells_nobody() {
+    start_over();
+    CHECK(!network::block(self(), tell));
+    const sockaddr_in a = to("192.0.2.1", 9);
+    CHECK(connect(INVALID_SOCKET, (const sockaddr *)&a, sizeof a) && WSAGetLastError() == WSAENETUNREACH);
+    CHECK(sendto(INVALID_SOCKET, "", 0, 0, (const sockaddr *)&a, sizeof a) == SOCKET_ERROR);
+    char name[301] = {};
+    memset(name, 'x', 300);
+    addrinfo *found = nullptr;
+    CHECK(getaddrinfo(name, nullptr, nullptr, &found) && !gethostbyname(name) && !gethostbyaddr("", 0, AF_INET));
+    CHECK(!g_told);
+    CHECK(!gethostbyname("login.example.com") && g_told == 1);  // the game's own first call is still told
 }
 
 static void blocking_twice_changes_nothing() {
@@ -241,6 +259,23 @@ static void two_mods_can_both_block() {
 
 // ---- a made-up exe --------------------------------------------------------------------------------------------------
 
+// this mod's stand-in must not take the other's for Windows' own: the other's leads back to this one
+static void blocking_again_over_another_mods_block_still_lets_this_computers_through() {
+    start_over();
+    void **slot = modkit::import_slot(self(), "ws2_32.dll", "connect"), *const theirs = (void *)others_connect;
+    CHECK(slot && !network::block(self()));
+    if (!slot) return;
+    g_others_real = (decltype(&connect))*slot;
+    modkit::write_code(slot, &theirs, sizeof theirs);
+    CHECK(!network::block(self()));
+    const network::Refused r = network::refused(self());
+    CHECK(r.calls == network::detail::CALLS && r.refused == r.calls);
+    sockaddr_in a;
+    SOCKET server = bound(SOCK_STREAM, &a), s = socket(AF_INET, SOCK_STREAM, 0);
+    CHECK(!listen(server, 1) && !connect(s, (const sockaddr *)&a, sizeof a));
+    closesocket(s), closesocket(server);
+}
+
 static void calls_imported_by_number_are_refused() {
     MadeUpExe m("WS2_32.dll", {{"socket", 23}, {"connect", 4}, {"sendto", 20}, {"gethostbyname", 52},
                             {"gethostbyaddr", 51}, {"getaddrinfo", 0}, {"WSAStartup", 115}});
@@ -252,6 +287,16 @@ static void calls_imported_by_number_are_refused() {
     CHECK(m.slots[0] == socket_was && m.slots[6] == startup_was);
     const network::Refused r = network::refused(m.base);
     CHECK(r.calls == 5 && r.refused == 5);
+}
+
+static void a_call_that_leads_nowhere_counts_as_not_refused() {
+    MadeUpExe m("ws2_32.dll", {{"connect", 4}, {"sendto", 20}});
+    void *const none = nullptr;
+    CHECK(modkit::write_code(&m.slots[1], &none, sizeof none));
+    const char *wrong = network::block(m.base);
+    CHECK(wrong && !strcmp(wrong, "sendto"));
+    const network::Refused r = network::refused(m.base);
+    CHECK(r.calls == 2 && r.refused == 1);
 }
 
 static void calls_through_the_old_library_are_refused() {
@@ -285,9 +330,12 @@ static const modkit::test::Case CASES[] = {
     CASE(only_this_computers_addresses_and_names_stay),
     CASE(each_call_is_told_once_with_the_host_asked_for),
     CASE(a_check_says_whether_each_is_refused_and_tells_nobody),
+    CASE(another_copys_check_is_refused_and_tells_nobody),
     CASE(blocking_twice_changes_nothing),
     CASE(two_mods_can_both_block),
+    CASE(blocking_again_over_another_mods_block_still_lets_this_computers_through),
     CASE(calls_imported_by_number_are_refused),
+    CASE(a_call_that_leads_nowhere_counts_as_not_refused),
     CASE(calls_through_the_old_library_are_refused),
     CASE(a_way_out_that_isnt_covered_is_named),
     CASE(an_exe_that_imports_no_way_to_connect_is_said_so),
