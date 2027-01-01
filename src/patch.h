@@ -73,13 +73,14 @@ inline bool swap_slot(void *slot, const void *to, const void *expect) {
     return writable && swapped;
 }
 
-/// the pointer through which a module calls a function it imports by name. it is plain data, so a mod can stand in for
-/// a call into another DLL without changing any code.
+/// the pointer through which a module calls a function it imports. it is plain data, so a mod can stand in for a call
+/// into another DLL without changing any code.
 /// @param base the module in memory
 /// @param dll the DLL it imports from, in any case ("user32.dll")
 /// @param function the function's name, exactly
-/// @return the slot, or nullptr if the module doesn't import the function by name from that DLL
-inline void **import_slot(void *base, const char *dll, const char *function) {
+/// @param ordinal the function's number in that DLL, for a module that imports it by number instead; 0 for by name only
+/// @return the slot, or nullptr if the module doesn't import the function from that DLL
+inline void **import_slot(void *base, const char *dll, const char *function, uint16_t ordinal = 0) {
     auto *const at = (uint8_t *)base;
     const auto *nt = (const IMAGE_NT_HEADERS *)(at + ((const IMAGE_DOS_HEADER *)at)->e_lfanew);
     const uint32_t imports = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress;
@@ -88,7 +89,10 @@ inline void **import_slot(void *base, const char *dll, const char *function) {
         if (!d->OriginalFirstThunk || _stricmp((const char *)(at + d->Name), dll)) continue;
         const auto *names = (const IMAGE_THUNK_DATA *)(at + d->OriginalFirstThunk);
         for (size_t i = 0; names[i].u1.AddressOfData; i++) {
-            if (IMAGE_SNAP_BY_ORDINAL(names[i].u1.Ordinal)) continue;
+            if (IMAGE_SNAP_BY_ORDINAL(names[i].u1.Ordinal)) {
+                if (ordinal && IMAGE_ORDINAL(names[i].u1.Ordinal) == ordinal) return (void **)(at + d->FirstThunk) + i;
+                continue;
+            }
             const auto *by_name = (const IMAGE_IMPORT_BY_NAME *)(at + names[i].u1.AddressOfData);
             if (!strcmp((const char *)by_name->Name, function)) return (void **)(at + d->FirstThunk) + i;
         }

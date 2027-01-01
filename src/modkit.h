@@ -11,6 +11,7 @@
 #include "ini.h"
 #include "log.h"
 #include "mem.h"
+#include "network.h"
 #include "patch.h"
 #include "scan.h"
 #include "version.h"

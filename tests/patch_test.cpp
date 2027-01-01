@@ -6,6 +6,7 @@
 
 #include "../src/patch.h"
 #include "../src/test.h"
+#include "fakes.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -163,6 +164,14 @@ static void import_slot_finds_what_this_program_calls_through() {
     CHECK(*slot == (void *)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "VirtualProtect"));
 }
 
+static void import_slot_finds_a_call_imported_by_number() {
+    MadeUpExe m("WS2_32.dll", {{"socket", 23}, {"connect", 4}, {"getaddrinfo", 0}});
+    CHECK(modkit::import_slot(m.base, "ws2_32.dll", "connect", 4) == m.slots + 1);
+    CHECK(modkit::import_slot(m.base, "ws2_32.dll", "getaddrinfo") == m.slots + 2);
+    CHECK(!modkit::import_slot(m.base, "ws2_32.dll", "connect"));     // the exe doesn't say its name
+    CHECK(!modkit::import_slot(m.base, "ws2_32.dll", "connect", 5));  // another number
+}
+
 static void import_slot_finds_nothing_that_isnt_imported() {
     void *self = GetModuleHandleW(nullptr);
     CHECK(!modkit::import_slot(self, "kernel32.dll", "virtualprotect"));      // another case
@@ -182,6 +191,7 @@ static const modkit::test::Case CASES[] = {
     CASE(swap_slot_leaves_a_slot_holding_another_pointer),
     CASE(swap_slot_leaves_a_slot_it_cant_use),
     CASE(import_slot_finds_what_this_program_calls_through),
+    CASE(import_slot_finds_a_call_imported_by_number),
     CASE(import_slot_finds_nothing_that_isnt_imported),
 };
 
